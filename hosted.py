@@ -1,5 +1,5 @@
 """Stateless hosted music worker. Only the trusted Edge Function can call it."""
-import asyncio, hmac, os, re, threading
+import asyncio, hmac, os, re, threading, time, logging
 from http.server import ThreadingHTTPServer
 from server import Handler, valid_wav, recognize, MAX
 class Hosted:
@@ -21,14 +21,22 @@ class HostedHandler(Handler):
             if self.headers.get('Transfer-Encoding') or self.headers.get('Content-Type')!='audio/wav' or not 3244<=n<=MAX: return self.reply(400, {'status':'error'})
             b=self.rfile.read(n)
             if len(b)!=n or not valid_wav(b): return self.reply(400, {'status':'error'})
-            result=asyncio.run(asyncio.wait_for(g.recognizer(b), timeout=27))
+            result=asyncio.run(asyncio.wait_for(g.recognizer(b), timeout=53))
             self.reply(200, {'status':'success','result':result})
-        except (ValueError,OSError): self.close_connection=True
-        except Exception: self.reply(502, {'status':'error'})
+        except (ValueError,OSError):
+            logging.warning('worker_request_invalid_or_socket_closed')
+            self.close_connection=True
+        except TimeoutError:
+            logging.warning('worker_recognition_timeout')
+            self.reply(503, {'status':'error'})
+        except Exception as exc:
+            logging.error('worker_recognition_failed type=%s', type(exc).__name__)
+            self.reply(502, {'status':'error'})
         finally: g.slots.release()
 
 def main():
     from shazamio import Shazam
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
     server=ThreadingHTTPServer(('0.0.0.0',int(os.environ.get('PORT','10000'))),HostedHandler)
     server.gateway=Hosted(os.environ.get('CHERDAK_MUSIC_SERVER_SECRET',''))
     server.serve_forever()
