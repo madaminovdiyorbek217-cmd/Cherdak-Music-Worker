@@ -28,7 +28,7 @@ def normalize(result):
 async def recognize(data):
     from shazamio import Shazam
     async with Shazam() as client:
-        return normalize(await asyncio.wait_for(client.recognize(data), timeout=24))
+        return normalize(await asyncio.wait_for(client.recognize(data), timeout=48))
 
 class Gateway:
     def __init__(self, invite, database, recognizer=recognize, device_daily=20, global_daily=100, max_devices=20):
